@@ -45,9 +45,14 @@ const Factory = (() => {
   async function wild(route) {
     const level = rand(route.lv[0], route.lv[1]);
     let types = route.types;
+    const lure = types === 'all' ? [] : WEATHER[weatherAt(route.id)].lure.filter(t => types.includes(t));
+    if (lure.length && Math.random() < .45) types = lure; // weather draws matching types out
     if (isNight() && types !== 'all' && Math.random() < .3) types = ['ghost', 'dark'];
     const id = await speciesFrom(await poolFor(types), level, route.legendChance || 0);
-    return make(id, level, {shiny: Math.random() < 1 / 400});
+    const chain = G.chain.n;
+    const mon = await make(id, level, {shiny: Math.random() < shinyChance(chain), ivs: Engine.randIVs(Math.random, chainIvFloor(chain))});
+    if (Math.random() < .06) mon.held = TYPE_ITEMS[mon.types[0]][0];
+    return mon;
   }
 
   async function routeTrainer(route) {
@@ -73,13 +78,29 @@ const Factory = (() => {
     };
   }
 
-  async function fixedTeam(list, ivFloor = 15) {
+  // `held`: item given to the ace (the last Pokémon)
+  async function fixedTeam(list, ivFloor = 15, held = null) {
     const team = [];
     for (const [id, lv] of list) team.push(await make(id, lv, {ivs: Engine.randIVs(Math.random, ivFloor)}));
+    if (held) team[team.length - 1].held = held;
     return team;
   }
 
-  return {make, wild, routeTrainer, fixedTeam, matureId};
+  // Battle Tower opponents scale with the floor and the player's best Pokémon
+  async function towerTrainer(floor) {
+    const boss = floor % TOWER.bossEvery === 0;
+    const size = boss ? 4 : floor < 3 ? 2 : 3;
+    const level = Math.max(5, Math.min(100, Store.topLevel() - 3 + Math.floor(floor / 3)));
+    const cls = boss ? TRAINER_CLASSES.find(c => c.cls === 'Veteran') : pick(TRAINER_CLASSES);
+    const pool = await poolFor(cls.types);
+    const team = await Promise.all(Array.from({length: size}, async () =>
+      make(await speciesFrom(pool, level), level, {ivs: Engine.randIVs(Math.random, Math.min(31, 8 + floor))})));
+    if (boss) team[size - 1].held = pick(['leftovers', 'sitrus-berry', 'life-orb', 'focus-sash']);
+    return {name: `${boss ? 'Tower Ace' : cls.cls} ${pick(TRAINER_NAMES)}`, sprite: SHOWDOWN + cls.sprite + '.png', emoji: cls.emoji,
+      quote: boss ? 'Nobody passes my floor without a fight!' : pick(TRAINER_QUOTES), team, boss, size};
+  }
+
+  return {make, wild, routeTrainer, towerTrainer, fixedTeam, matureId};
 })();
 
 const Progress = (() => {

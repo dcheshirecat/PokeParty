@@ -1,14 +1,12 @@
 'use strict';
 // ── CARDS: hub · packs · binder · decks · deck editor · trading ────────────
 
-const cardsBack = label => `<button class="back-btn" data-act="go" data-arg="cards" aria-label="Back">‹</button>${label}`;
-
 UI.Screens.cards = {
-  title: '🃏 Cards', tab: 'cards',
+  title: 'Cards', tab: 'cards',
   render() {
     const t = Collection.T();
     if (!t.started) {
-      return `<div class="info-card"><div class="big-emoji">🃏</div><h3>Welcome to the Card League!</h3>
+      return `<div class="info-card"><div class="big-ic">${icon('cards')}</div><h3>Welcome to the Card League!</h3>
         <p class="muted">Collect cards from booster packs, build 60-card decks and duel with real trading card game rules. Choose a starter deck to begin — you'll also get 2 free booster packs.</p></div>
         <div class="starter-decks">${STARTER_DECKS.map(st => {
           const ace = Cards.byName(st.ace);
@@ -27,25 +25,25 @@ UI.Screens.cards = {
         <div><b>${t.stats.wins}–${t.stats.losses}</b><small>duel record</small></div>
       </div>
       <div class="deck-banner ${errs.length ? 'bad' : ''}" data-act="go" data-arg="decks">
-        <span>🗂️</span><div class="grow"><b>${esc(deck?.name || 'No deck')}</b><small>${errs.length ? '⚠️ ' + esc(errs[0]) : 'Ready to duel · 60 cards'}</small></div><span class="chev">›</span></div>
+        ${icon('cards')}<div class="grow"><b>${esc(deck?.name || 'No deck')}</b><small>${errs.length ? '' + esc(errs[0]) : 'Ready to duel · 60 cards'}</small></div>${icon('chevron')}</div>
       <div class="tcg-grid">
-        <button class="tcg-tile" data-act="go" data-arg="packs"><span>📦</span><b>Booster packs</b><small>${packs ? packs + ' unopened' : 'Buy & open'}</small>${packs ? `<i class="dot-badge">${packs}</i>` : ''}</button>
-        <button class="tcg-tile" data-act="go" data-arg="binder"><span>📒</span><b>Binder</b><small>Your collection</small></button>
-        <button class="tcg-tile" data-act="go" data-arg="decks"><span>🗂️</span><b>Decks</b><small>${t.decks.length} deck${t.decks.length === 1 ? '' : 's'}</small></button>
-        <button class="tcg-tile" data-act="go" data-arg="trade"><span>💱</span><b>Trade</b><small>Sell & trade up</small></button>
+        <button class="tcg-tile" data-act="go" data-arg="packs">${icon('gift')}<b>Booster packs</b><small>${packs ? packs + ' unopened' : 'Buy & open'}</small>${packs ? `<i class="dot-badge">${packs}</i>` : ''}</button>
+        <button class="tcg-tile" data-act="go" data-arg="binder">${icon('book')}<b>Binder</b><small>Your collection</small></button>
+        <button class="tcg-tile" data-act="go" data-arg="decks">${icon('cards')}<b>Decks</b><small>${t.decks.length} deck${t.decks.length === 1 ? '' : 's'}</small></button>
+        <button class="tcg-tile" data-act="go" data-arg="trade">${icon('swap')}<b>Trade</b><small>Sell and trade up</small></button>
       </div>
       <h4 class="section">Card Duel ladder <button class="link" data-act="tcgRules">How to play</button></h4>
       <div class="ladder">${TCG_LADDER.map((o, i) => {
         const won = beaten.has(o.id), open = i <= nextIdx || nextIdx < 0;
         return `<div class="ladder-row ${won ? 'won' : open ? 'open' : 'locked'}">
-          <span class="lr-emoji">${open ? o.emoji : '🔒'}</span>
+          <span class="lr-emoji">${open ? o.emoji : icon('lock')}</span>
           <div class="grow"><b>${o.name}</b> <small class="muted">${o.title}</small>
             <div class="row gap-s">${o.types.map(t => CardUI.eIcon(t, 'sm')).join('')}<small class="muted">${'★'.repeat(i + 1)}</small></div></div>
           ${open ? `<button class="btn ${won ? 'btn-ghost' : 'btn-primary'} btn-sm" data-act="ladderDuel" data-arg="${i}">${won ? 'Rematch' : 'Duel'}</button>` : ''}
         </div>`;
       }).join('')}</div>
-      <button class="btn btn-ghost btn-block" data-act="quickDuel">🎲 Quick duel vs. a random deck</button>
-      <p class="muted small center-note">Gym Leaders also accept card duels — find them on the Gyms tab.</p>`;
+      <button class="btn btn-ghost btn-block" data-act="quickDuel">Quick duel against a random deck</button>
+      <p class="muted small center-note">Gym Leaders also accept card duels. Find them on the Gyms tab.</p>`;
   },
 };
 
@@ -56,7 +54,7 @@ Act.starterDeck = async d => {
   Collection.chooseStarter(d.arg);
   Store.save();
   SFX.levelup();
-  UI.toast('Starter deck added! You also got 2 Kanto Classics packs 📦', 'gold');
+  UI.toast('Starter deck added! You also got 2 Kanto Classics packs', 'gold');
   UI.refresh();
 };
 
@@ -81,7 +79,7 @@ Act.ladderDuel = d => {
       const coins = 150 + +d.arg * 75;
       Store.earn(coins);
       Collection.givePacks(first ? 2 : 1);
-      return [`+${coins} coins`, `📦 +${first ? 2 : 1} booster pack${first ? 's' : ''}`, first && +d.arg < TCG_LADDER.length - 1 ? `🔓 ${TCG_LADDER[+d.arg + 1].name} wants to duel!` : ''];
+      return [`+${coins} coins`, `+${first ? 2 : 1} booster pack${first ? 's' : ''}`, first && +d.arg < TCG_LADDER.length - 1 ? `${TCG_LADDER[+d.arg + 1].name} wants to duel!` : ''];
     }});
 };
 Act.quickDuel = () => {
@@ -103,7 +101,7 @@ Act.gymDuel = d => {
         t.gymDuels.push(g.id);
         if (g.promo) Collection.add(g.promo);
         Collection.givePacks(1);
-        return [g.promo ? `🌟 Promo card: <b>${esc(Cards.get(g.promo).name)}</b> (${esc(g.leader)}’s)` : '', '📦 +1 booster pack'];
+        return [g.promo ? `Promo card: <b>${esc(Cards.get(g.promo).name)}</b> (${esc(g.leader)}’s)` : '', '+1 booster pack'];
       }
       Store.earn(200);
       return ['+200 coins'];
@@ -112,7 +110,7 @@ Act.gymDuel = d => {
 
 // ── packs ──────────────────────────────────────────────────────────────────
 UI.Screens.packs = {
-  title: () => cardsBack('📦 Booster packs'), tab: 'cards',
+  title: 'Booster packs', tab: 'cards', parent: 'cards',
   render() {
     const t = Collection.T();
     return `<p class="lead">Each pack has 10 cards: 5 commons, 3 uncommons, a bonus card (rare chance of a ✦ Shiny Secret) and a guaranteed ★ Rare — sometimes a ★H Holo!</p>` +
@@ -123,7 +121,7 @@ UI.Screens.packs = {
           <div class="grow"><b>${set.name}</b><div class="muted small">${pr.owned}/${pr.total} collected</div>
             <div class="xp"><div class="xp-fill" style="width:${pr.owned / pr.total * 100}%"></div></div>
             <div class="row gap-s" style="margin-top:10px">
-              <button class="btn btn-green btn-sm" data-act="buyPack" data-arg="${set.code}" ${G.coins < Cards.PACK_PRICE ? 'disabled' : ''}>Buy · 🪙${Cards.PACK_PRICE}</button>
+              <button class="btn btn-green btn-sm" data-act="buyPack" data-arg="${set.code}" ${G.coins < Cards.PACK_PRICE ? 'disabled' : ''}>Buy · <span class="coin-ic"></span>${Cards.PACK_PRICE}</button>
               <button class="btn btn-primary btn-sm" data-act="openPack" data-arg="${set.code}" ${n ? '' : 'disabled'}>Open${n ? ` (${n})` : ''}</button>
             </div></div></div>`;
       }).join('');
@@ -168,7 +166,7 @@ Act.openPack = async d => {
 
 // ── binder ─────────────────────────────────────────────────────────────────
 UI.Screens.binder = {
-  title: () => cardsBack('📒 Binder'), tab: 'cards',
+  title: 'Binder', tab: 'cards', parent: 'cards',
   render(p) {
     const tab = p.set || 'KAN';
     const seg = `<div class="seg seg-wrap">${Cards.SETS.map(st => `<button class="${tab === st.code ? 'on' : ''}" data-act="go" data-arg="binder" data-set="${st.code}">${st.icon} ${st.code}</button>`).join('')}
@@ -184,7 +182,7 @@ UI.Screens.binder = {
           : '<p class="empty-note">Shiny Secret rares hide in about 1 in 25 packs. Good luck!</p>'}`;
     }
     const list = Cards.BY_SET[tab], pr = Collection.setProgress(tab);
-    return seg + `<div class="dex-progress"><div class="row between"><b>${Cards.SETS.find(s => s.code === tab).name}</b><span class="muted">${pr.owned}/${pr.total}</span></div>
+    return seg + `<div class="panel"><div class="row between"><b>${Cards.SETS.find(s => s.code === tab).name}</b><span class="muted">${pr.owned}/${pr.total}</span></div>
       <div class="xp big"><div class="xp-fill" style="width:${pr.owned / pr.total * 100}%"></div></div></div>
       <div class="binder">${list.map(c => Collection.count(c.id)
         ? CardUI.mini(c, {attrs: `data-act="cardZoom" data-arg="${c.id}"`, badge: count(c.id)})
@@ -198,28 +196,28 @@ Act.cardZoom = d => {
   const v = Cards.RARITY[c.rarity].sell;
   const s = UI.sheet({title: `${esc(c.name)} <small class="muted">${Cards.RARITY[c.rarity].label}</small>`, cls: 'tall', html: `<div class="card-zoom">${CardUI.full(c, {w: 270})}</div>
     <p class="muted center-note">You own ${n}.</p>
-    ${n > 1 && v ? `<button class="btn btn-ghost btn-block" data-sell>Sell one duplicate · +🪙${v}</button>` : ''}`});
+    ${n > 1 && v ? `<button class="btn btn-ghost btn-block" data-sell>Sell one duplicate · +<span class="coin-ic"></span>${v}</button>` : ''}`});
   const b = $('[data-sell]', s.el);
   b && b.addEventListener('click', () => { const got = Collection.sellOne(c.id); Store.save(); UI.toast(`Sold for ${got} coins`); s.close(); UI.refresh(); });
 };
 
 // ── decks ──────────────────────────────────────────────────────────────────
 UI.Screens.decks = {
-  title: () => cardsBack('🗂️ Decks'), tab: 'cards',
+  title: 'Decks', tab: 'cards', parent: 'cards',
   render() {
     const t = Collection.T();
     return `<div class="menu">${t.decks.map((d, i) => {
       const errs = Cards.validate(d.cards);
       return `<div class="deck-row ${i === t.active ? 'active' : ''}">
         <div class="grow"><b>${esc(d.name)}</b>${i === t.active ? ' <span class="tag tag-gold">Active</span>' : ''}
-          <div class="muted small">${errs.length ? '⚠️ ' + esc(errs.join(' · ')) : '✅ Legal 60-card deck'}</div>
+          <div class="muted small">${errs.length ? '' + esc(errs.join(' · ')) : 'Legal 60-card deck'}</div>
           <div class="row gap-s" style="margin-top:4px">${[...new Set(Object.keys(d.cards).map(Cards.get).filter(c => c && c.kind !== 'trainer').map(c => c.type))].map(t => CardUI.eIcon(t, 'sm')).join('')}</div></div>
         <div class="deck-btns">
           ${i !== t.active ? `<button class="btn btn-ghost btn-sm" data-act="deckActive" data-arg="${i}">Use</button>` : ''}
           <button class="btn btn-primary btn-sm" data-act="go" data-arg="deckedit" data-i="${i}">Edit</button>
         </div></div>`;
     }).join('')}</div>
-    ${t.decks.length < 5 ? '<button class="btn btn-green btn-block" data-act="newDeck">＋ New deck</button>' : ''}
+    ${t.decks.length < 5 ? '<button class="btn btn-green btn-block" data-act="newDeck">New deck</button>' : ''}
     <p class="muted small center-note">Deck rules: exactly 60 cards · max 4 copies of a card (basic Energy unlimited) · at least 1 Basic Pokémon.</p>`;
   },
 };
@@ -236,7 +234,7 @@ Act.newDeck = async () => {
 };
 
 UI.Screens.deckedit = {
-  title: () => `<button class="back-btn" data-act="go" data-arg="decks" aria-label="Back">‹</button>✏️ Edit deck`, tab: 'cards',
+  title: 'Edit deck', tab: 'cards', parent: 'decks',
   render(p) {
     const t = Collection.T(), i = +p.i, deck = t.decks[i];
     if (!deck) return '<p class="empty-note">Deck not found.</p>';
@@ -260,11 +258,11 @@ UI.Screens.deckedit = {
     else list = Object.entries(Collection.T().cards).map(([id, n]) => [Cards.get(id), n]).filter(([c]) => c && c.kind === view)
       .sort(([a], [b]) => a.kind === 'pokemon' ? (a.type.localeCompare(b.type) || a.species - b.species) : a.name.localeCompare(b.name))
       .map(([c, n]) => row(c, n));
-    return `<div class="deck-head ${errs.length ? 'bad' : 'ok'}"><div class="grow"><b class="deck-name" data-act="deckRename" data-i="${i}">${esc(deck.name)} ✏️</b>
-        <div class="small">${size}/60 cards · ${errs.length ? '⚠️ ' + esc(errs[0]) : '✅ Legal'}</div></div>
-        <button class="btn btn-ghost btn-sm" data-act="deckAuto" data-i="${i}">🪄 Auto</button></div>
+    return `<div class="deck-head ${errs.length ? 'bad' : 'ok'}"><div class="grow"><b class="deck-name" data-act="deckRename" data-i="${i}">${esc(deck.name)} ${icon('edit')}</b>
+        <div class="small">${size}/60 cards · ${errs.length ? '' + esc(errs[0]) : 'Legal'}</div></div>
+        <button class="btn btn-ghost btn-sm" data-act="deckAuto" data-i="${i}">Auto-build</button></div>
       ${seg}<div class="de-list">${list.join('') || '<p class="empty-note">Nothing here yet — open some packs!</p>'}</div>
-      <button class="btn btn-ghost btn-block danger" data-act="deckDelete" data-i="${i}">🗑 Delete deck</button>`;
+      <button class="btn btn-ghost btn-block danger" data-act="deckDelete" data-i="${i}">${icon('trash')} Delete deck</button>`;
   },
 };
 Act.deckStep = d => {
@@ -281,7 +279,7 @@ Act.deckRename = async d => {
 };
 Act.deckAuto = async d => {
   const deck = Collection.T().decks[+d.i];
-  const types = await UI.choose({title: '🪄 Auto-build from your cards', text: 'Replaces this deck with the best list your collection allows.',
+  const types = await UI.choose({title: 'Auto-build from your cards', text: 'Replaces this deck with the best list your collection allows.',
     options: Cards.BASIC_ENERGY.map(t => ({value: t, html: `${CardUI.eIcon(t)}<span class="choice-label">${t}</span>`}))});
   if (!types) return;
   deck.cards = Collection.autoBuild([types]);
@@ -298,13 +296,13 @@ Act.deckDelete = async d => {
 
 // ── trading ────────────────────────────────────────────────────────────────
 UI.Screens.trade = {
-  title: () => cardsBack('💱 Trade'), tab: 'cards',
+  title: 'Trade', tab: 'cards', parent: 'cards',
   render() {
     const ex = Collection.extras();
     const exCount = ex.reduce((a, b) => a + b.n, 0), exCoins = ex.reduce((a, b) => a + b.n * Cards.RARITY[b.card.rarity].sell, 0);
-    return `<div class="info-card"><div class="big-emoji">🪙</div><b>Sell extras</b>
+    return `<div class="info-card"><div class="big-ic"><span class="coin-ic"></span></div><b>Sell extras</b>
         <p class="muted small">Copies beyond 4 can’t go in a deck. Sell them all at once (you keep 4 of everything).</p>
-        <button class="btn btn-green btn-block" data-act="sellExtras" ${exCount ? '' : 'disabled'}>${exCount ? `Sell ${exCount} cards · +🪙${exCoins}` : 'No extras right now'}</button></div>
+        <button class="btn btn-green btn-block" data-act="sellExtras" ${exCount ? '' : 'disabled'}>${exCount ? `Sell ${exCount} cards · +<span class="coin-ic"></span>${exCoins}` : 'No extras right now'}</button></div>
       <h4 class="section">Trade-up machine</h4>
       <p class="lead">Feed in 5 duplicate cards (copies beyond your first) of one rarity and get a random card of the next rarity up.</p>
       ${Object.entries(Collection.TRADE_UP).map(([from, to]) => {
@@ -320,6 +318,6 @@ Act.tradeUp = async d => {
   const r = Collection.tradeUp(d.arg);
   if (!r) return;
   Store.save(); Store.checkAchievements(); SFX.caught();
-  await UI.choose({title: '💱 Trade complete!', text: `<div class="card-zoom">${CardUI.full(r.card, {w: 240})}</div>${r.isNew ? '<p class="center-note"><span class="new-tag">NEW</span></p>' : ''}`, options: [], cancel: 'Nice!'});
+  await UI.choose({title: 'Trade complete!', text: `<div class="card-zoom">${CardUI.full(r.card, {w: 240})}</div>${r.isNew ? '<p class="center-note"><span class="new-tag">NEW</span></p>' : ''}`, options: [], cancel: 'Nice!'});
   UI.refresh();
 };

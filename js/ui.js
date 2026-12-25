@@ -43,10 +43,11 @@ const UI = (() => {
   function sheet({title = '', html = '', dismissable = true, cls = ''} = {}) {
     const wrap = document.createElement('div');
     wrap.className = 'layer';
+    wrap.dismiss = () => { if (dismissable) api.close(null); };
     wrap.innerHTML = `<div class="backdrop"></div>
       <div class="sheet ${cls}" role="dialog" aria-label="${esc(title)}">
         <div class="sheet-grip"></div>
-        ${title ? `<div class="sheet-head"><h3>${title}</h3>${dismissable ? '<button class="icon-btn" data-close aria-label="Close">✕</button>' : ''}</div>` : ''}
+        ${title ? `<div class="sheet-head"><h3>${title}</h3>${dismissable ? `<button class="icon-btn" data-close aria-label="Close">${icon('close')}</button>` : ''}</div>` : ''}
         <div class="sheet-body">${html}</div>
       </div>`;
     $('#layers').appendChild(wrap);
@@ -157,6 +158,31 @@ const UI = (() => {
     const a = Engine.expAt(mon.level), b = Engine.expAt(mon.level + 1);
     return Math.max(0, Math.min(100, Math.round((mon.exp - a) / (b - a) * 100)));
   }
+  // Small pixel icon — light enough for long lists
+  const dot = (mon, cls = '') => `<img class="dot-mon ${cls}" src="${API.icon(mon.id, mon.shiny)}" alt="" loading="lazy">`;
+  const itemImg = (id, cls = '') => ITEMS[id] ? `<img class="item-img ${cls}" src="${API.item(id)}" alt="" loading="lazy" onerror="this.replaceWith(ITEMS['${id}'].emoji)">` : '';
+  const badgeImg = g => `<img class="badge-img" src="${API.badge(g.badgeArt)}" alt="" loading="lazy" onerror="this.replaceWith('${g.badge}')">`;
+  const heldTag = mon => ITEMS[mon.held] ? `<span class="held" title="${ITEMS[mon.held].name}">${itemImg(mon.held)}</span>` : '';
+  const rewardText = r => Object.entries(r).map(([k, v]) => k === 'coins' ? `<span class="rw"><span class="coin-ic"></span>${coinStr(v)}</span>` : `<span class="rw">${itemImg(k, 'sm')}×${v}</span>`).join('');
+  // Loads the best battle sprite available, sized from its natural pixels so
+  // small Pokémon look small and big ones look big.
+  function sprite(img, mon, {back = false, scale = 1} = {}) {
+    const key = [mon.id, !!mon.shiny, back].join();
+    if (img.dataset.key === key) return;
+    img.dataset.key = key;
+    const list = API.battleSprites(mon.id, mon.shiny, back);
+    let i = 0;
+    img.onload = () => {
+      const s = list[i];
+      img.style.width = (s.anim ? img.naturalWidth * scale : 130 * scale) + 'px';
+      img.classList.toggle('flip', !!s.flip);
+      img.classList.toggle('pixel', !!s.anim);
+      img.style.visibility = '';
+    };
+    img.onerror = () => { if (++i < list.length) img.src = list[i].src; else { img.onerror = null; img.style.visibility = ''; } };
+    img.style.visibility = 'hidden';
+    img.src = list[0].src;
+  }
   const monImg = (mon, cls = '') =>
     `<img class="mon-img ${cls}" src="${API.art(mon.id, mon.shiny)}" alt="${esc(mon.name)}" loading="lazy" onerror="this.onerror=null;this.src='${API.icon(mon.id)}'">`;
   const coinStr = n => Number(n).toLocaleString();
@@ -180,10 +206,11 @@ const UI = (() => {
 
   // ── router ───────────────────────────────────────────────────────────────
   const Screens = {};
-  let current = null, currentParams = {};
+  let current = null, currentParams = {}, guarded = false;
   function go(name, params = {}) {
     const sc = Screens[name];
     if (!sc) return;
+    if (!guarded && current) { history.pushState({guard: 1}, ''); guarded = true; }
     current = name; currentParams = params;
     $$('.screen').forEach(s => s.classList.toggle('active', s.id === (sc.root || 'main')));
     const tabbar = $('#tabbar');
@@ -197,13 +224,53 @@ const UI = (() => {
   function refresh() {
     const sc = Screens[current];
     if (!sc || sc.root) return;
-    const head = sc.title ? `<header class="topbar"><div class="topbar-title">${typeof sc.title === 'function' ? sc.title(currentParams) : sc.title}</div>
-      ${G ? `<div class="pill coin-pill">🪙 ${coinStr(G.coins)}</div>` : ''}</header>` : '';
-    $('#main').innerHTML = head + `<div class="page">${sc.render(currentParams)}</div>`;
+    const title = typeof sc.title === 'function' ? sc.title(currentParams) : sc.title;
+    const n = G && G.team.length ? notices() : null;
+    const head = sc.title ? `<header class="topbar"><div class="topbar-in">
+      ${sc.parent ? `<button class="back-btn" data-act="go" data-arg="${sc.parent}" aria-label="Back">${icon('back')}</button>`
+        : n ? `<button class="lens" data-act="go" data-arg="card" aria-label="Trainer card"><span>${esc(G.avatar)}</span></button>` : ''}
+      <h1 class="topbar-title">${title}</h1>
+      ${n ? `<button class="leds" data-act="notices" aria-label="Status lights: ${n.filter(x => x.on).length} active">${n.map(x => `<i class="led led-${x.id} ${x.on ? 'on' : ''}"></i>`).join('')}</button>
+        <div class="coin-pill"><span class="coin-ic"></span>${coinStr(G.coins)}</div>` : ''}</div></header>` : '';
+    $('#main').innerHTML = head + `<div class="page page-${current}">${sc.render(currentParams)}</div>`;
     sc.after && sc.after($('#main'), currentParams);
   }
 
-  return {toast, loading, busy, sheet, choose, confirm, prompt, evolutionScene, typeBadge, types, statusBadge,
+  // The three lights in the header: hurt team · daily rewards · things to collect
+  function notices() {
+    const day = new Date().toDateString();
+    return [
+      {id: 'red', on: G.team.some(m => m.hp <= 0 || m.hp < m.stats.hp / 2 || m.status), act: 'heal', icon: 'heart', label: 'Team health', yes: 'Your team needs healing. Tap to heal.', no: 'Your team is in good shape.'},
+      {id: 'yellow', on: G.giftDate !== day, go: 'daily', icon: 'gift', label: 'Mystery Gift', yes: 'Today’s gift is waiting.', no: 'Gift opened. The next one arrives tomorrow.'},
+      {id: 'green', on: !!G.daycare.egg?.ready || Store.milestonesReady(), go: G.daycare.egg?.ready ? 'daycare' : 'dex', icon: 'star', label: 'Ready to collect',
+        yes: G.daycare.egg?.ready ? 'An egg is ready to hatch.' : 'You reached a Pokédex milestone.', no: 'Nothing to collect right now.'},
+    ];
+  }
+
+  // Android back button / browser back: close the top sheet, then step up a
+  // screen, and only leave the app from Explore or the title.
+  function back() {
+    const top = $$('#layers .layer.open').pop();
+    if (top) { top.dismiss(); return true; }
+    if ($('#loading').classList.contains('show')) return true;
+    const sc = Screens[current];
+    if (sc.root) { toast('Finish the battle first', 'info'); return true; }
+    const up = sc.parent || (sc.tab && sc.tab !== 'explore' ? 'explore' : null);
+    if (!up) return false;
+    go(up);
+    return true;
+  }
+  window.addEventListener('popstate', () => { guarded = false; if (back() && !guarded) { history.pushState({guard: 1}, ''); guarded = true; } });
+
+  const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+  function applyTheme() {
+    const t = Store.settings.theme;
+    const dark = t === 'dark' || (t === 'auto' && darkQuery.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  }
+  darkQuery.addEventListener('change', () => applyTheme());
+
+  return {dot, itemImg, badgeImg, heldTag, rewardText, sprite, notices, applyTheme, toast, loading, busy, sheet, choose, confirm, prompt, evolutionScene, typeBadge, types, statusBadge,
     hpBar, hpColor, expPct, monImg, coinStr, moveChip, moveDesc, Screens, go, refresh, current: () => current};
 })();
 
@@ -222,8 +289,19 @@ const SFX = (() => {
       o.start(t); o.stop(t + dur);
     } catch (e) { /* audio unavailable */ }
   }
+  let voice = null;
+  function cry(id, vol = .35) {
+    if (!Store.settings.sound || !Store.settings.cries) return;
+    try {
+      if (voice) voice.pause();
+      voice = new Audio(API.cry(id));
+      voice.volume = vol;
+      voice.play().catch(() => {});
+    } catch (e) { /* audio unavailable */ }
+  }
   const seq = (notes, type = 'sine', step = .1, dur = .16, vol = .12) => notes.forEach((f, i) => tone(f, type, dur, vol, i * step));
   return {
+    cry,
     tap: () => tone(660, 'triangle', .05, .06),
     encounter: () => seq([440, 554, 659, 880], 'square', .08, .1, .06),
     hit: () => tone(180, 'sawtooth', .12, .14),

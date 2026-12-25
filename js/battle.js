@@ -42,14 +42,9 @@ const Battle = (() => {
 
   // ── rendering ────────────────────────────────────────────────────────────
   function renderArena() {
-    const a = el('arena');
-    const r = B.route;
-    const theme = B.theme || {sky: r.sky, ground: r.ground};
-    a.style.setProperty('--sky1', theme.sky[0]);
-    a.style.setProperty('--sky2', theme.sky[1]);
-    a.style.setProperty('--ground', theme.ground);
-    a.classList.toggle('night', isNight() && B.kind === 'wild');
-    el('b-place').textContent = B.label;
+    const theme = B.theme || {id: B.route.id};
+    el('arena-bg').innerHTML = Scene.svg(theme.id, {night: isNight() && !B.theme, arena: theme.color}) + Scene.weather(B.weather);
+    el('b-place').innerHTML = `${esc(B.label)}${B.weather !== 'clear' ? ` ${icon(B.weather)}${WEATHER[B.weather].name}` : ''}`;
     renderDots();
   }
   function renderDots() {
@@ -62,18 +57,12 @@ const Battle = (() => {
     const S = key === 'p' ? B.P : B.E, m = S.mon;
     const box = el('b-info-' + key);
     const pct = Math.max(0, Math.round(B.disp[key] / m.stats.hp * 100));
-    box.innerHTML = `<div class="bi-top"><span class="bi-name">${esc(Engine.displayName(m))}${m.shiny ? ' <span class="shiny-star">✨</span>' : ''}</span>
-        <span class="bi-lv">Lv.${m.level}</span></div>
+    box.innerHTML = `<div class="bi-top"><span class="bi-name">${esc(Engine.displayName(m))}${m.shiny ? ' <span class="shiny-star">★</span>' : ''}</span>
+        ${key === 'e' && B.kind === 'wild' && G.dex[m.id]?.c ? '<span class="mini-ball" title="Already caught"></span>' : ''}<span class="bi-lv">Lv.${m.level}</span></div>
       <div class="bi-row">${UI.statusBadge(m.status)}<div class="hp"><div class="hp-fill" style="width:${pct}%;background:${UI.hpColor(pct)}"></div></div></div>
       ${key === 'p' ? `<div class="bi-hp">${Math.max(0, Math.round(B.disp.p))} / ${m.stats.hp}</div>
         <div class="xp"><div class="xp-fill" style="width:${UI.expPct(m)}%"></div></div>` : ''}<div class="bi-dots"></div>`;
-    const img = el('b-img-' + key);
-    const src = API.art(m.id, m.shiny);
-    if (img.dataset.src !== src) {
-      img.dataset.src = src;
-      img.onerror = () => { img.onerror = null; img.src = API.icon(m.id); };
-      img.src = src;
-    }
+    UI.sprite(el('b-img-' + key), m, {back: key === 'p', scale: el('arena').clientWidth / 412 * (key === 'p' ? 1.55 : 1.3)});
   }
   function tweenHp(key, to) {
     const S = key === 'p' ? B.P : B.E;
@@ -113,19 +102,19 @@ const Battle = (() => {
       ? `<button class="mv mv-struggle" data-bact="move" data-i="-1"><b>Struggle</b><small>No PP left!</small></button>`
       : m.moves.map((mv, i) => {
           const e = Engine.isDamaging(mv) ? Engine.typeEff(mv.type, foe.types) : null;
-          const hint = e === null ? (mv.cat === 'status' ? 'Status' : '') : e === 0 ? 'No effect' : e >= 2 ? 'Super effective' : e < 1 ? 'Not very effective' : '';
+          const hint = e === null ? (mv.cat === 'status' ? 'Status' : '') : e === 0 ? 'No effect' : e >= 2 ? 'Super effective' : e < 1 ? 'Resisted' : '';
           return `<button class="mv" style="--tc:${TYPE_COLOR[mv.type]}" data-bact="move" data-i="${i}" ${mv.pp <= 0 ? 'disabled' : ''}>
-            <b>${esc(mv.name)}</b><small>${mv.type.toUpperCase()} · ${mv.pp}/${mv.maxPp} PP</small>
+            <b>${esc(mv.name)}</b><small>${mv.type}${mv.power ? ' · ' + mv.power + ' pow' : ''} <span>${mv.pp}/${mv.maxPp}</span></small>
             ${hint ? `<em class="${e >= 2 ? 'good' : e !== null && e < 1 ? 'bad' : ''}">${hint}</em>` : ''}</button>`;
         }).join('');
     const balls = BALL_ORDER.reduce((s, id) => s + Store.count(id), 0);
     el('b-panel').innerHTML = `<div class="moves">${moves}</div>
       <div class="b-actions">
-        <button class="ba" data-bact="bag"><span>🎒</span>Bag</button>
-        <button class="ba" data-bact="switch"><span>🔁</span>Pokémon</button>
-        ${B.kind === 'wild' ? `<button class="ba" data-bact="ball" ${balls ? '' : 'disabled'}><span class="mini-ball"></span>Ball <small>${balls}</small></button>
-        <button class="ba" data-bact="run"><span>💨</span>Run</button>`
-        : `<button class="ba" data-bact="forfeit"><span>🏳️</span>Forfeit</button>`}
+        <button class="ba" data-bact="bag" ${B.kind === 'tower' ? 'disabled' : ''}>${icon('bag')}Bag</button>
+        <button class="ba" data-bact="switch">${icon('swap')}Switch</button>
+        ${B.kind === 'wild' ? `<button class="ba" data-bact="ball" ${balls ? '' : 'disabled'}>${icon('ball')}<span>Ball <small>${balls}</small></span></button>
+        <button class="ba" data-bact="run">${icon('run')}Run</button>`
+        : `<button class="ba" data-bact="forfeit">${icon('flag')}Forfeit</button>`}
       </div>`;
     el('b-panel').classList.remove('locked');
     B.busy = false;
@@ -138,13 +127,18 @@ const Battle = (() => {
       if (!B) return;
       switch (ev.k) {
         case 'msg': await say(ev.text); break;
-        case 'use': await anim('b-spr-' + ev.who, 'lunge', 380); break;
+        case 'use':
+          if (ev.move.cat === 'status') FX.pop(el('b-img-' + ev.who), ev.move.type, 12, .8);
+          await anim('b-spr-' + ev.who, ev.move.cat === 'physical' ? 'lunge' : 'cast', 340);
+          break;
         case 'dmg': {
           const key = ev.who;
           if (ev.amount <= 0) break;
+          if (ev.move) await FX.move(ev.move, el('b-img-' + (key === 'p' ? 'e' : 'p')), el('b-img-' + key), spd());
           if (ev.crit) SFX.crit(); else if (ev.eff >= 2) SFX.super(); else if (ev.eff < 1) SFX.weak(); else SFX.hit();
           if (key === 'e' && ev.eff >= 2) Store.quest('super');
           floatText(key, '-' + ev.amount, ev.crit || ev.eff >= 2 ? 'big' : '');
+          if (ev.crit || ev.eff >= 2) anim('arena', 'quake', 320);
           await Promise.all([anim('b-spr-' + key, 'hit', 420), tweenHp(key, Math.max(0, B.disp[key] - ev.amount))]);
           break;
         }
@@ -170,6 +164,7 @@ const Battle = (() => {
     B.active = idx;
     setActive('p', mon);
     el('b-spr-p').classList.remove('gone');
+    SFX.cry(mon.id);
     await say(first ? `Go! ${Engine.displayName(mon)}!` : `Go, ${Engine.displayName(mon)}!`);
     await anim('b-spr-p', 'enter', 450);
   }
@@ -179,6 +174,7 @@ const Battle = (() => {
     el('b-info-e').classList.remove('hidden');
     el('b-spr-e').classList.remove('gone');
     if (B.kind !== 'wild') await say(`${B.trainer.name} sent out ${B.E.mon.name}!`);
+    SFX.cry(B.E.mon.id);
     await anim('b-spr-e', 'enter', 450);
   }
   async function withdraw(key) {
@@ -191,7 +187,8 @@ const Battle = (() => {
   async function start(opts) {
     const first = G.team.findIndex(m => m.hp > 0);
     if (first < 0) { UI.toast('All your Pokémon have fainted — visit the Pokémon Center!', 'bad'); return; }
-    B = {...opts, foeIdx: 0, active: first, P: {key: 'p'}, E: {key: 'e'}, disp: {p: 0, e: 0},
+    const weather = opts.theme ? 'clear' : weatherAt(opts.route.id), field = {weather};
+    B = {...opts, weather, foeIdx: 0, active: first, P: {key: 'p', field, mod: opts.mod}, E: {key: 'e', field}, disp: {p: 0, e: 0},
       participants: new Set(), runs: 0, busy: true, over: false};
     B.foes.forEach(f => Store.see(f));
     UI.go('battle');
@@ -226,9 +223,11 @@ const Battle = (() => {
       setActive('e', B.foes[0]);
       el('b-spr-e').classList.remove('gone');
       anim('b-spr-e', 'enter', 450);
-      if (B.E.mon.shiny) { SFX.shiny(); anim('b-spr-e', 'sparkle', 1200); }
-      await say(`A wild ${B.E.mon.name} appeared!${B.E.mon.shiny ? ' ✨ It’s shiny!' : ''}`);
+      SFX.cry(B.E.mon.id);
+      if (B.E.mon.shiny) { SFX.shiny(); anim('b-spr-e', 'sparkle', 1200); FX.pop(el('b-img-e'), 'fairy', 26, 1.2); }
+      await say(`A wild ${B.E.mon.name} appeared!${B.E.mon.shiny ? ' It’s shiny!' : ''}`);
     }
+    if (B.weather !== 'clear') await say(WEATHER[B.weather].start);
     el('b-info-p').classList.remove('hidden');
     await sendOutPlayer(first, true);
     showMenu();
@@ -295,11 +294,18 @@ const Battle = (() => {
   async function awardExp(foe) {
     const base = Engine.expYield(foe, B.kind !== 'wild');
     const sayP = async text => { renderSide('p'); await say(text); };
+    const egg = mon => mon.held === 'lucky-egg' ? 1.5 : 1;
     for (const mon of G.team.filter(m => B.participants.has(m.uid) && m.hp > 0 && m.level < 100)) {
-      const amt = mon === B.P.mon ? base : Math.max(1, Math.floor(base / 2));
+      const amt = Math.max(1, Math.floor((mon === B.P.mon ? base : base / 2) * egg(mon)));
       await say(`${Engine.displayName(mon)} gained ${amt} Exp. Points!`);
       await Progress.addExp(mon, amt, mon === B.P.mon ? sayP : say);
       if (mon === B.P.mon) { B.disp.p = mon.hp; renderSide('p'); }
+    }
+    // Exp. Share: everyone on the bench gets a smaller cut
+    const bench = Store.settings.expShare ? G.team.filter(m => !B.participants.has(m.uid) && m.hp > 0 && m.level < 100) : [];
+    if (bench.length) {
+      await say('The rest of your team gained Exp. Points too!');
+      for (const mon of bench) await Progress.addExp(mon, Math.max(1, Math.floor(base / 3 * egg(mon))), say);
     }
     B.participants = new Set([B.P.mon.uid]);
   }
@@ -327,7 +333,7 @@ const Battle = (() => {
   async function actBag() {
     const usable = Object.keys(G.bag).filter(id => ['heal', 'cure', 'revive'].includes(ITEMS[id]?.kind) && Store.count(id) > 0);
     if (!usable.length) { UI.toast('No usable items in your bag', 'info'); return; }
-    const id = await UI.choose({title: '🎒 Bag', options: usable.map(id => ({value: id, icon: ITEMS[id].emoji,
+    const id = await UI.choose({title: 'Bag', options: usable.map(id => ({value: id, icon: UI.itemImg(id),
       label: `${ITEMS[id].name} <small>×${Store.count(id)}</small>`, sub: ITEMS[id].desc}))});
     if (!id) return;
     const it = ITEMS[id];
@@ -370,7 +376,7 @@ const Battle = (() => {
     if (!owned.length) { UI.toast('You have no Poké Balls!', 'bad'); return; }
     let id = owned[0];
     if (owned.length > 1) {
-      id = await UI.choose({title: 'Throw which ball?', options: owned.map(b => ({value: b, icon: ITEMS[b].emoji,
+      id = await UI.choose({title: 'Throw which ball?', options: owned.map(b => ({value: b, icon: UI.itemImg(b),
         label: `${ITEMS[b].name} <small>×${Store.count(b)}</small>`, sub: ITEMS[b].desc}))});
       if (!id) return;
     }
@@ -392,7 +398,7 @@ const Battle = (() => {
       for (let s = 0; s < shakes; s++) { await tick(380); SFX.shake(); await anim(ball, 'shake', 520); }
       await tick(300);
       if (success) {
-        ball.classList.add('caught'); SFX.caught();
+        ball.classList.add('caught'); SFX.caught(); FX.pop(ball, 'fairy', 18, .9);
         await say(`Gotcha! ${foe.name} was caught!`, 300);
         caught = true; B.over = true;
       } else {
@@ -413,14 +419,18 @@ const Battle = (() => {
     const where = Store.receive(mon);
     G.stats.catches++;
     Store.quest('catch');
+    const chain = Store.chainUp();
     const nick = await UI.prompt({title: `Give ${esc(mon.name)} a nickname?`, placeholder: mon.name, ok: 'Save nickname',
       extra: `<button class="btn btn-ghost btn-block" style="margin-top:8px" data-val="">No thanks</button>`});
     if (nick) mon.nick = nick.slice(0, 12);
     el('b-ball').className = 'ball-fx';
-    await finish({title: '✨ Gotcha!', tone: 'good',
-      lines: [`${esc(Engine.displayName(mon))} ${where === 'team' ? 'joined your party!' : 'was sent to the PC.'}`],
-      buttons: [['again', '🌿 Explore again'], ['done', 'Done']]});
+    await finish({title: 'Gotcha!', tone: 'good', art: mon,
+      lines: [`${esc(Engine.displayName(mon))} ${where === 'team' ? 'joined your party!' : 'was sent to the PC.'}`,
+        ITEMS[mon.held] ? `It was holding ${UI.itemImg(mon.held, 'sm')} <b>${ITEMS[mon.held].name}</b>!` : '', chainLine(chain)],
+      buttons: [['again', 'Explore again'], ['done', 'Done']]});
   }
+
+  const chainLine = n => n > 1 ? `<span class="chain-tag">${icon('link')} Chain ${n} · shiny odds 1 in ${Math.round(1 / shinyChance(n))}</span>` : '';
 
   async function actRun() {
     let ok = false;
@@ -432,11 +442,13 @@ const Battle = (() => {
         await say('Got away safely!');
       } else await say("Can't escape!");
     }});
-    if (ok) await finish({title: '💨 Got away!', tone: 'muted', lines: [], buttons: [['again', '🌿 Explore again'], ['done', 'Done']]});
+    if (!ok) return;
+    const lost = Store.chainBreak();
+    await finish({title: 'Got away!', tone: 'muted', lines: [lost > 1 ? `Your chain of ${lost} ended.` : ''], buttons: [['again', 'Explore again'], ['done', 'Done']]});
   }
 
   async function actForfeit() {
-    const ok = await UI.confirm('Forfeiting counts as a loss — you will lose some coins.', {ok: 'Forfeit', danger: true});
+    const ok = await UI.confirm(B.kind === 'tower' ? 'Your Battle Tower run ends here. You keep the BP you earned.' : 'Forfeiting counts as a loss, and you will lose some coins.', {ok: 'Forfeit', danger: true});
     if (!ok) return;
     lock();
     await say('You forfeited the match…');
@@ -451,10 +463,11 @@ const Battle = (() => {
     let buttons = [['done', 'Done']];
     const k = B.kind;
     if (k === 'wild') {
-      const coins = rand(25, 45) + B.E.mon.level * 4;
+      const coins = Math.round((rand(25, 45) + B.E.mon.level * 4) * coinMult());
       Store.earn(coins); lines.push(`+${coins} coins`);
       G.stats.wildWins++; Store.quest('wildwin');
-      buttons = [['again', '🌿 Explore again'], ['done', 'Done']];
+      lines.push(chainLine(Store.chainUp()));
+      buttons = [['again', 'Explore again'], ['done', 'Done']];
     } else {
       await say(`You defeated ${B.trainer.title ? B.trainer.title + ' ' : ''}${B.trainer.name}!`);
       G.stats.trainerWins++; Store.quest('trainwin');
@@ -462,9 +475,9 @@ const Battle = (() => {
         const gym = GYMS.find(g => g.id === B.gymId);
         if (!G.badges.includes(gym.id)) {
           G.badges.push(gym.id);
-          lines.push(`<span class="big-badge">${gym.badge}</span> You earned the <b>${gym.name.replace(' Gym', '')} Badge</b>!`);
+          lines.push(`<span class="big-badge">${UI.badgeImg(gym)}</span> You earned the <b>${gym.name.replace(' Gym', '')} Badge</b>!`);
           const newRoute = ROUTES.find(r => r.badges === G.badges.length);
-          if (newRoute) lines.push(`🗺️ New area unlocked: <b>${newRoute.emoji} ${newRoute.name}</b>`);
+          if (newRoute) lines.push(`New area unlocked: <b>${newRoute.name}</b>`);
         }
         Store.quest('gym');
       }
@@ -472,40 +485,51 @@ const Battle = (() => {
         G.league.progress++;
         if (G.league.progress >= LEAGUE.members.length) {
           G.league.progress = 0; G.league.champion = true; G.league.clears++;
-          lines.push('🏆 <b>You are the Pokémon League Champion!</b>');
+          lines.push('<b>You are the Pokémon League Champion!</b>');
           G.team.forEach(Engine.healFull);
-        } else buttons = [['next', `⚔️ Face ${LEAGUE.members[G.league.progress].name}`], ['done', 'Save & leave']];
+        } else buttons = [['next', `Face ${LEAGUE.members[G.league.progress].name}`], ['done', 'Save & leave']];
       }
-      if (k === 'legend') { G.league.legend = true; lines.push('🏔️ <b>You defeated the Legend!</b>'); }
-      if (k === 'trainer') buttons = [['again', '⚔️ Find another'], ['done', 'Done']];
-      lines.unshift(Store.grant(B.reward || {}));
+      if (k === 'legend') { G.league.legend = true; lines.push('<b>You defeated the Legend!</b>'); }
+      if (k === 'trainer') buttons = [['again', 'Find another'], ['done', 'Done']];
+      if (k === 'tower') { lines.push(...Tower.won()); buttons = [['next', 'Continue']]; }
+      const reward = {...(B.reward || {})};
+      if (reward.coins) reward.coins = Math.round(reward.coins * coinMult());
+      lines.unshift(Store.grant(reward));
     }
     Daycare.step();
-    await finish({title: k === 'wild' ? '🎉 Victory!' : k === 'gym' ? '🏅 Gym cleared!' : '🏆 Victory!', tone: 'good', lines, buttons});
+    await finish({title: k === 'gym' ? 'Gym cleared!' : k === 'tower' ? 'Floor cleared!' : 'Victory!', tone: 'good', lines, buttons});
   }
+
+  const coinMult = () => G.team.some(m => m.held === 'amulet-coin') ? 1.5 : 1;
 
   async function lose(forfeit = false) {
     B.over = true;
     SFX.lose();
     if (!forfeit) await say('You are out of usable Pokémon!');
+    if (B.kind === 'tower') {
+      const lines = Tower.lost();
+      G.team.forEach(Engine.healFull);
+      return finish({title: 'Run over', tone: 'bad', lines, buttons: [['done', 'Continue']]});
+    }
+    const chain = Store.chainBreak();
     const lost = Math.min(G.coins, Math.round(G.coins * .1));
     G.coins -= lost;
     G.stats.losses++;
     G.team.forEach(Engine.healFull);
     if (B.kind === 'league') G.league.progress = 0;
     await say('You hurried back to the Pokémon Center…');
-    await finish({title: '😵 Defeated', tone: 'bad',
+    await finish({title: 'Defeated', tone: 'bad',
       lines: [lost ? `Lost ${lost} coins in the panic.` : '', 'Your team was healed at the Pokémon Center.',
-        B.kind === 'league' ? 'The League challenge has been reset.' : ''].filter(Boolean),
+        chain > 1 ? `Your chain of ${chain} ended.` : '', B.kind === 'league' ? 'The League challenge has been reset.' : ''].filter(Boolean),
       buttons: [['done', 'Continue']]});
   }
 
-  function finish({title, tone, lines, buttons}) {
+  function finish({title, tone, lines, buttons, art}) {
     Store.save();
     Store.checkAchievements();
     const r = el('b-result');
     r.innerHTML = `<div class="result-card tone-${tone}">
-        <h2>${title}</h2>${lines.filter(Boolean).map(l => `<p>${l}</p>`).join('')}
+        ${art ? UI.monImg(art, 'result-art') : ''}<h2>${title}</h2>${lines.filter(Boolean).map(l => `<p>${l}</p>`).join('')}
         <div class="row gap">${buttons.map(([v, label], i) => `<button class="btn ${i === 0 ? 'btn-primary' : 'btn-ghost'} grow" data-res="${v}">${label}</button>`).join('')}</div>
       </div>`;
     r.classList.add('show');
@@ -549,6 +573,7 @@ const Battle = (() => {
   }
   function init() {
     el('battle').addEventListener('click', onClick);
+    FX.init(el('b-fx'));
     el('b-speed').addEventListener('click', e => {
       e.stopPropagation();
       const s = (Store.settings.speed % 3) + 1;

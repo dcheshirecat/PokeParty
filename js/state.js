@@ -23,6 +23,7 @@ const Store = (() => {
       daycare: {slots: [null, null], steps: 0, egg: null},
       quests: {date: null, list: []},
       giftDate: null, achievements: [],
+      chain: {n: 0, best: 0}, tower: {best: 0, bp: 0}, dexRewards: [],
     };
   }
 
@@ -33,7 +34,7 @@ const Store = (() => {
       // Free cache space and retry once — never lose progress silently.
       API.clearCache();
       try { localStorage.setItem(KEY(slot), JSON.stringify(G)); return true; }
-      catch (e2) { UI.toast('⚠️ Could not save — storage is full', 'bad'); return false; }
+      catch (e2) { UI.toast('Could not save — storage is full', 'bad'); return false; }
     }
   }
   function peek(s) { try { return JSON.parse(localStorage.getItem(KEY(s)) || 'null'); } catch (e) { return null; } }
@@ -48,7 +49,7 @@ const Store = (() => {
   function remove(s) { try { localStorage.removeItem(KEY(s)); } catch (e) {} }
 
   // ── settings (shared by all slots) ──────────────────────────────────────
-  let settings = {sound: true, speed: 1};
+  let settings = {sound: true, cries: true, speed: 1, theme: 'auto', expShare: true};
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
   function setSetting(k, v) {
     settings[k] = v;
@@ -70,6 +71,53 @@ const Store = (() => {
     return {count: G.streak.count, balls: bonus, coins: bonus * 100};
   }
 
+  // ── backup codes ─────────────────────────────────────────────────────────
+  // "PJ1:" = base64 JSON · "PJ2:" = base64 gzipped JSON (used where supported)
+  const toB64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
+  const fromB64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
+  const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  async function exportSave() {
+    const bytes = new TextEncoder().encode(JSON.stringify(G));
+    if (typeof CompressionStream === 'undefined') return 'PJ1:' + toB64(bytes);
+    return 'PJ2:' + toB64(await pipe(bytes, new CompressionStream('gzip')));
+  }
+  const validMon = m => !!m && Number.isInteger(m.id) && Number.isInteger(m.level) && typeof m.name === 'string'
+    && Array.isArray(m.types) && m.types.length > 0 && m.types.every(t => TYPES.includes(t)) && Array.isArray(m.moves) && !!m.stats && !!m.ivs && !!m.bs;
+  // Throws when the code is damaged or isn't a Pokémon Journey save
+  async function decodeSave(code) {
+    code = String(code).replace(/\s+/g, '');
+    let bytes = fromB64(code.slice(4));
+    if (code.startsWith('PJ2:')) bytes = await pipe(bytes, new DecompressionStream('gzip'));
+    else if (!code.startsWith('PJ1:')) throw new Error('unknown format');
+    const d = JSON.parse(new TextDecoder().decode(bytes));
+    if (d.v !== 1 || typeof d.name !== 'string' || !Array.isArray(d.team) || !d.team.length || !Array.isArray(d.pc)
+      || !d.team.concat(d.pc).every(validMon) || !d.bag || !d.dex || !Array.isArray(d.badges) || !d.stats) throw new Error('not a save');
+    return d;
+  }
+  function writeSlot(s, data) { localStorage.setItem(KEY(s), JSON.stringify(data)); }
+
+  // ── catch chain ──────────────────────────────────────────────────────────
+  function chainUp() { G.chain.n++; G.chain.best = Math.max(G.chain.best, G.chain.n); return G.chain.n; }
+  function chainBreak() { const n = G.chain.n; G.chain.n = 0; return n; }
+
+  // Takes a held item off a Pokémon and puts it back in the bag
+  function unequip(mon) { if (mon.held) addItem(mon.held); mon.held = null; }
+
+  // ── Pokédex milestones ───────────────────────────────────────────────────
+  function regionProgress(r) {
+    let caught = 0, seen = 0;
+    for (let id = r.from; id <= r.to; id++) { const e = G.dex[id]; if (e) { seen++; if (e.c) caught++; } }
+    return {caught, seen};
+  }
+  const milestoneKey = (r, i) => `${r.name}:${i}`;
+  const milestoneReady = (r, i) => !G.dexRewards.includes(milestoneKey(r, i)) && regionProgress(r).caught >= Math.ceil(r.size * DEX_MILESTONES[i].frac);
+  const milestonesReady = () => DEX_REGIONS.some(r => DEX_MILESTONES.some((_, i) => milestoneReady(r, i)));
+  function claimMilestone(r, i) {
+    if (!milestoneReady(r, i)) return null;
+    G.dexRewards.push(milestoneKey(r, i));
+    return grant(DEX_MILESTONES[i].reward);
+  }
+
   // ── bag & coins ──────────────────────────────────────────────────────────
   const count = id => G.bag[id] || 0;
   function addItem(id, n = 1) { G.bag[id] = (G.bag[id] || 0) + n; }
@@ -84,7 +132,7 @@ const Store = (() => {
     const parts = [];
     for (const [k, v] of Object.entries(reward)) {
       if (k === 'coins') { earn(v); parts.push(`+${v.toLocaleString()} coins`); }
-      else if (ITEMS[k]) { addItem(k, v); parts.push(`${ITEMS[k].emoji} ${ITEMS[k].name} ×${v}`); }
+      else if (ITEMS[k]) { addItem(k, v); parts.push(`${ITEMS[k].name} ×${v}`); }
     }
     return parts.join(' · ');
   }
@@ -116,6 +164,7 @@ const Store = (() => {
     for (const q of pool) {
       if (list.length >= 3) break;
       if (q.type === 'gym' && badgeCount() >= GYMS.length) continue;
+      if (q.type === 'tower' && badgeCount() < TOWER.badges) continue;
       if (!used.has(q.type)) { used.add(q.type); list.push({id: q.id, progress: 0, done: false}); }
     }
     G.quests = {date: today, list};
@@ -129,7 +178,7 @@ const Store = (() => {
       if (q.progress >= def.target) {
         q.done = true;
         const txt = grant(def.reward);
-        setTimeout(() => UI.toast(`📋 Quest complete: ${def.text}! ${txt}`, 'gold'), 300);
+        setTimeout(() => UI.toast(`Quest complete: ${def.text}! ${txt}`, 'gold'), 300);
       }
     }
   }
@@ -139,12 +188,13 @@ const Store = (() => {
     const fresh = ACHIEVEMENTS.filter(a => !G.achievements.includes(a.id) && a.check(G));
     fresh.forEach((a, i) => {
       G.achievements.push(a.id);
-      setTimeout(() => UI.toast(`🏅 Achievement unlocked: ${a.name}`, 'gold'), 900 + i * 1400);
+      setTimeout(() => UI.toast(`Achievement unlocked: ${a.name}`, 'gold'), 900 + i * 1400);
     });
     if (fresh.length) save();
   }
 
-  return {SLOTS, save, load, peek, create, remove, settings, setSetting, checkStreak, count, addItem, useItem,
+  return {exportSave, decodeSave, writeSlot, chainUp, chainBreak, unequip, regionProgress, milestoneKey, milestoneReady, milestonesReady, claimMilestone,
+    SLOTS, save, load, peek, create, remove, settings, setSetting, checkStreak, count, addItem, useItem,
     earn, grant, see, register, receive, badgeCount, avgLevel, topLevel, routeUnlocked, currentRoute,
     ensureQuests, quest, checkAchievements, slot: () => slot};
 })();

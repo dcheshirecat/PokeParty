@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#11132a">
+  <meta name="theme-color" content="#d63a2f">
   <title>Pokémon Journey</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/cards.css">
 </head>
 <body>
 <div id="app">
@@ -18,8 +19,7 @@
   <!-- Battle screen (persistent DOM so animations can run) -->
   <section id="battle" class="screen">
     <div id="arena" class="arena">
-      <div class="arena-sky"></div>
-      <div class="arena-ground"></div>
+      <div id="arena-bg"></div>
       <div class="arena-top">
         <span id="b-place" class="b-place"></span>
         <button id="b-speed" class="b-speed" aria-label="Battle speed">▶</button>
@@ -31,6 +31,7 @@
       <div class="plat plat-p"></div>
       <div id="b-spr-p" class="spr spr-p gone"><img id="b-img-p" alt=""></div>
       <div id="b-info-p" class="info info-p"></div>
+      <canvas id="b-fx" aria-hidden="true"></canvas>
       <div id="b-ball" class="ball-fx"></div>
     </div>
     <div id="b-text" class="textbox"><span id="b-text-inner"></span><i class="tb-arrow"></i></div>
@@ -54,12 +55,12 @@
   </section>
 
   <nav id="tabbar" class="tabbar hidden">
-    <button class="tab" data-act="go" data-arg="explore"><span>🗺️</span>Explore</button>
-    <button class="tab" data-act="go" data-arg="team"><span>🎒</span>Team</button>
-    <button class="tab" data-act="go" data-arg="cards"><span>🃏</span>Cards</button>
-    <button class="tab" data-act="go" data-arg="gyms"><span>🏟️</span>Gyms</button>
-    <button class="tab" data-act="go" data-arg="shop"><span>🛒</span>Shop</button>
-    <button class="tab" data-act="go" data-arg="more"><span>☰</span>More</button>
+    <button class="tab" data-act="go" data-arg="explore" data-icon="map">Explore</button>
+    <button class="tab" data-act="go" data-arg="team" data-icon="ball">Team</button>
+    <button class="tab" data-act="go" data-arg="gyms" data-icon="badge">Gyms</button>
+    <button class="tab" data-act="go" data-arg="cards" data-icon="cards">Cards</button>
+    <button class="tab" data-act="go" data-arg="shop" data-icon="bag">Shop</button>
+    <button class="tab" data-act="go" data-arg="more" data-icon="more">More</button>
   </nav>
 </div>
 
@@ -69,6 +70,9 @@
 
 <!-- Load order matters: data → services → engine → state → UI → features → card game → screens → boot -->
 <script src="js/data.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/fx.js"></script>
 <script src="js/api.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/ui.js"></script>
@@ -87,6 +91,7 @@
 <script src="js/screens/shop.js"></script>
 <script src="js/screens/dex.js"></script>
 <script src="js/screens/gyms.js"></script>
+<script src="js/screens/tower.js"></script>
 <script src="js/screens/more.js"></script>
 <script src="js/screens/cards.js"></script>
 <script src="js/main.js"></script>

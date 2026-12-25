@@ -1,45 +1,35 @@
 'use strict';
 // ── SHOP & BAG ──────────────────────────────────────────────────────────────
 
-const ITEM_GROUPS = [
-  ['Poké Balls', ['ball']], ['Medicine', ['heal', 'cure', 'revive']], ['Training', ['candy']], ['Evolution', ['evo']],
-];
+const ITEM_GROUPS = {balls: ['Balls', ['ball']], medicine: ['Medicine', ['heal', 'cure', 'revive']], held: ['Held items', ['hold']], evolve: ['Training', ['candy', 'evo']]};
 
 UI.Screens.shop = {
-  title: '🛒 Shop',
+  title: 'Shop',
   tab: 'shop',
   render(p) {
-    const tab = p.tab || 'buy';
-    const seg = `<div class="seg"><button class="${tab === 'buy' ? 'on' : ''}" data-act="go" data-arg="shop" data-tab="buy">Buy</button>
-      <button class="${tab === 'bag' ? 'on' : ''}" data-act="go" data-arg="shop" data-tab="bag">My bag</button></div>`;
+    const tab = p.tab || 'buy', cat = p.cat || 'balls', kinds = ITEM_GROUPS[cat][1];
+    const b = (on, attrs, label) => `<button class="${on ? 'on' : ''}" data-act="go" data-arg="shop" ${attrs}>${label}</button>`;
+    const nav = `<div class="seg">${b(tab === 'buy', `data-tab="buy" data-cat="${cat}"`, 'Buy')}${b(tab === 'bag', `data-tab="bag" data-cat="${cat}"`, 'My bag')}</div>
+      <div class="chips">${Object.entries(ITEM_GROUPS).map(([k, [label]]) => b(k === cat, `data-tab="${tab}" data-cat="${k}"`, label)).join('')}</div>`;
     if (tab === 'bag') {
-      const owned = Object.keys(G.bag).filter(id => ITEMS[id] && G.bag[id] > 0);
-      if (!owned.length) return seg + '<p class="empty-note">Your bag is empty.</p>';
-      return seg + ITEM_GROUPS.map(([label, kinds]) => {
-        const ids = owned.filter(id => kinds.includes(ITEMS[id].kind));
-        if (!ids.length) return '';
-        return `<h4 class="section">${label}</h4>` + ids.map(id => {
-          const it = ITEMS[id], usable = ['heal', 'cure', 'revive', 'candy', 'evo'].includes(it.kind);
-          return `<div class="item-row"><span class="item-emoji">${it.emoji}</span>
-            <div class="grow"><b>${it.name}</b> <span class="muted">×${G.bag[id]}</span><div class="muted small">${it.desc}</div></div>
-            ${usable ? `<button class="btn btn-ghost btn-sm" data-act="useBagItem" data-arg="${id}">Use</button>` : ''}</div>`;
-        }).join('');
-      }).join('');
+      const ids = Object.keys(G.bag).filter(id => kinds.includes(ITEMS[id]?.kind) && G.bag[id] > 0);
+      return nav + (ids.map(id => `<div class="item-row"><span class="item-pic">${UI.itemImg(id)}</span>
+        <div class="grow"><b>${ITEMS[id].name}</b> <span class="muted">×${G.bag[id]}</span><div class="muted small">${ITEMS[id].desc}</div></div>
+        ${ITEMS[id].kind !== 'ball' ? `<button class="btn btn-ghost btn-sm" data-act="useBagItem" data-arg="${id}">${ITEMS[id].kind === 'hold' ? 'Give' : 'Use'}</button>` : ''}</div>`).join('')
+        || '<p class="empty-note">Nothing here yet.</p>');
     }
     const badges = Store.badgeCount();
-    return seg + ITEM_GROUPS.map(([label, kinds]) => {
-      const ids = Object.keys(ITEMS).filter(id => kinds.includes(ITEMS[id].kind));
-      return `<h4 class="section">${label}</h4>` + ids.map(id => {
-        const it = ITEMS[id], locked = badges < it.badges;
-        return `<div class="item-row ${locked ? 'locked' : ''}"><span class="item-emoji">${locked ? '🔒' : it.emoji}</span>
-          <div class="grow"><b>${it.name}</b> ${Store.count(id) ? `<span class="muted small">(own ${Store.count(id)})</span>` : ''}
-            <div class="muted small">${locked ? `Unlocks with ${it.badges} badge${it.badges === 1 ? '' : 's'}` : it.desc}</div></div>
-          ${locked ? '' : `<div class="buy-col"><span class="price">🪙 ${UI.coinStr(it.price)}</span>
-            <div class="row gap-s"><button class="btn btn-green btn-sm" data-act="buy" data-arg="${id}" data-n="1" ${G.coins < it.price ? 'disabled' : ''}>Buy</button>
-            ${it.price <= 1200 ? `<button class="btn btn-ghost btn-sm" data-act="buy" data-arg="${id}" data-n="5" ${G.coins < it.price * 5 ? 'disabled' : ''}>×5</button>` : ''}</div></div>`}
-        </div>`;
-      }).join('');
-    }).join('');
+    const ids = Object.keys(ITEMS).filter(id => ITEMS[id].price && kinds.includes(ITEMS[id].kind));
+    return nav + ids.map(id => {
+      const it = ITEMS[id], locked = badges < it.badges;
+      return `<div class="item-row ${locked ? 'locked' : ''}"><span class="item-pic">${UI.itemImg(id)}</span>
+        <div class="grow"><b>${it.name}</b> ${Store.count(id) ? `<span class="muted small">own ${Store.count(id)}</span>` : ''}
+          <div class="muted small">${locked ? `Unlocks with ${it.badges} badge${it.badges === 1 ? '' : 's'}` : it.desc}</div></div>
+        ${locked ? icon('lock') : `<div class="buy-col"><span class="price"><span class="coin-ic"></span>${UI.coinStr(it.price)}</span>
+          <div class="row gap-s nowrap">${it.price <= 1200 ? `<button class="btn btn-ghost btn-sm" data-act="buy" data-arg="${id}" data-n="5" ${G.coins < it.price * 5 ? 'disabled' : ''}>×5</button>` : ''}
+          <button class="btn btn-green btn-sm" data-act="buy" data-arg="${id}" data-n="1" ${G.coins < it.price ? 'disabled' : ''}>Buy</button></div></div>`}
+      </div>`;
+    }).join('') + (cat === 'held' ? '<p class="fineprint">Leftovers, Life Orb, Focus Sash and Lucky Egg are sold at the Battle Tower.</p>' : '');
   },
 };
 
@@ -58,15 +48,15 @@ Act.buy = d => {
 
 Act.useBagItem = async d => {
   const id = d.arg, it = ITEMS[id];
-  const pool = it.kind === 'evo' ? G.team.concat(G.pc) : G.team;
+  const pool = ['evo', 'hold'].includes(it.kind) ? G.team.concat(G.pc) : G.team;
   const opts = await UI.busy('Checking…', () => Promise.all(pool.map(async (m, i) => {
     let ok = false;
     if (it.kind === 'evo') ok = (await Progress.evoOptions(m)).some(e => e.method === 'item' && e.item === id);
-    else ok = itemValidFor(id, m);
+    else ok = it.kind === 'hold' ? m.held !== id : itemValidFor(id, m);
     return {value: i, disabled: !ok, html: `${UI.monImg(m, 'choice-mon')}<span class="choice-main"><span class="choice-label">${esc(Engine.displayName(m))} <small>Lv.${m.level}</small></span>
-      <span class="choice-sub">${it.kind === 'evo' ? (ok ? 'Compatible!' : 'No effect') : UI.hpBar(m)}</span></span>`};
+      <span class="choice-sub">${it.kind === 'evo' ? (ok ? 'Compatible' : 'No effect') : it.kind === 'hold' ? (ITEMS[m.held] ? 'Holding ' + ITEMS[m.held].name : 'Holding nothing') : UI.hpBar(m)}</span></span>`};
   })));
-  const i = await UI.choose({title: `Use ${it.name} on…`, options: opts});
+  const i = await UI.choose({title: `${it.kind === 'hold' ? 'Give' : 'Use'} ${it.name} ${it.kind === 'hold' ? 'to' : 'on'}…`, options: opts});
   if (i === null) return;
   const m = pool[i];
   if (it.kind === 'evo') {
@@ -75,6 +65,10 @@ Act.useBagItem = async d => {
     Store.useItem(id);
     if (!await Progress.evolve(m, e.to)) Store.addItem(id);
     Store.save();
+  } else if (it.kind === 'hold') {
+    Store.unequip(m); Store.useItem(id); m.held = id;
+    Store.save(); Store.checkAchievements();
+    UI.toast(`${Engine.displayName(m)} is now holding ${it.name}`);
   } else await useItemOn(m, id);
   UI.refresh();
 };

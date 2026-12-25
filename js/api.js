@@ -181,8 +181,18 @@ const API = (() => {
 
   // ── sprites (URL patterns — no request needed) ───────────────────────────
   const art = (id, shiny) => `${SPRITES}other/official-artwork/${shiny ? 'shiny/' : ''}${id}.png`;
-  const icon = id => `${SPRITES}${id}.png`;
+  const icon = (id, shiny) => `${SPRITES}${shiny ? 'shiny/' : ''}${id}.png`;
+  // Battle sprites, best first: animated → official artwork → tiny icon.
+  // `flip` marks front-facing fallbacks that need mirroring on the player's side.
+  function battleSprites(id, shiny, back) {
+    const anim = b => `${SPRITES}other/showdown/${b ? 'back/' : ''}${shiny ? 'shiny/' : ''}${id}.gif`;
+    return [...(back ? [{src: anim(true), anim: true}] : []), {src: anim(false), anim: true, flip: back},
+      {src: art(id, shiny), flip: back}, {src: icon(id), flip: back}];
+  }
+  const item = id => `${SPRITES.replace('pokemon/', 'items/')}${ITEM_SPRITE[id] || id}.png`;
+  const badge = n => `${SPRITES.replace('pokemon/', 'badges/')}${n}.png`;
+  const cry = id => `https://raw.githubusercontent.com/PokeAPI/cries/main/cries/pokemon/latest/${id}.ogg`;
 
-  return {species, move, moves, typePool, art, icon, pretty, cacheSize: () => mem.size,
+  return {species, move, moves, typePool, art, icon, battleSprites, item, badge, cry, pretty, cacheSize: () => mem.size,
     clearCache: () => { mem.clear(); try { localStorage.removeItem(CACHE_KEY); } catch (e) {} }};
 })();
