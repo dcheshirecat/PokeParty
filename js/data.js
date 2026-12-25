@@ -43,6 +43,29 @@ const STATUS_INFO = {
   psn:{label:'PSN',color:'#B567CE',name:'poisoned'},
 };
 
+// ── WEATHER ────────────────────────────────────────────────────────────────
+// boost/weak: attack-type multipliers (×1.5 / ×0.5) · lure: types that show up more often
+const WEATHER = {
+  clear:{name:'Clear',     boost:[],        weak:[],        lure:[]},
+  sun:  {name:'Harsh sun', boost:['fire'],  weak:['water'], lure:['fire','grass','bug'],        start:'The sunlight is harsh!',      tip:'Fire moves hit harder, Water moves weaker.'},
+  rain: {name:'Rain',      boost:['water'], weak:['fire'],  lure:['water','electric','bug'],    start:'It is raining!',              tip:'Water moves hit harder, Fire moves weaker.'},
+  sand: {name:'Sandstorm', boost:[],        weak:[],        lure:['rock','ground','steel'],     start:'A sandstorm is raging!',      tip:'Hurts everything that isn’t Rock, Ground or Steel. Rock types gain Sp. Def.'},
+  snow: {name:'Snow',      boost:[],        weak:[],        lure:['ice','steel'],               start:'Snow is falling!',            tip:'Ice types gain Defense.'},
+};
+// Which weather each area can have (repeat an entry to make it likelier)
+const ROUTE_WEATHER = {
+  meadow:['clear','clear','sun','rain'], forest:['clear','clear','rain'], cliffs:['clear','sand','sun'], shore:['clear','sun','rain'],
+  works:['clear','rain'], ruins:['clear','clear','sand'], volcano:['sun','sun','clear','sand'], summit:['snow','snow','clear'],
+  glade:['clear','sun','rain'], trench:['clear'], road:['clear','sun','rain','sand','snow'], rift:['clear'],
+};
+const WEATHER_HOURS = 3; // weather changes every few hours
+function weatherAt(routeId, time = Date.now()) {
+  const list = ROUTE_WEATHER[routeId] || ['clear'];
+  let h = Math.floor(time / 3600000 / WEATHER_HOURS) * 2654435761 >>> 0;
+  for (const c of routeId) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return list[((h ^ h >>> 13) >>> 0) % list.length];
+}
+
 const STARTERS = [1,4,7,152,155,158,252,255,258,387,390,393,495,498,501,650,653,656,722,725,728,810,813,816,906,909,912];
 
 // ── ROUTES ─────────────────────────────────────────────────────────────────
@@ -128,6 +151,7 @@ GYMS.forEach((g, i) => {
   g.minBadges = i;
   g.coins = Math.round((300 + i * 140) / 10) * 10;
   g.name = g.city + ' Gym';
+  g.badgeArt = i < 13 ? i + 1 : i + 2; // sprite number (Johto's Mineral Badge isn't in the game)
 });
 
 // ── POKÉMON LEAGUE — a gauntlet: no healing between battles (items allowed) ─
@@ -173,10 +197,50 @@ const ITEMS = {
   'dawn-stone':   {name:'Dawn Stone',   emoji:'🌅', kind:'evo', price:3000, badges:5, desc:'Evolves certain Pokémon.'},
   'link-cable':   {name:'Link Cable',   emoji:'🔗', kind:'evo', price:3500, badges:4, desc:'Evolves Pokémon that normally evolve by trading.'},
   'evo-gem':      {name:'Evolution Gem',emoji:'🔮', kind:'evo', price:4000, badges:6, desc:'Evolves Pokémon that need a special item.'},
+  // Held items — price: sold in the Shop · bp: sold at the Battle Tower
+  'sitrus-berry': {name:'Sitrus Berry', emoji:'🍋', kind:'hold', price:1500, badges:2, desc:'Restores 25% HP once per battle when HP drops to half.'},
+  'scope-lens':   {name:'Scope Lens',   emoji:'🔭', kind:'hold', price:3500, badges:4, desc:'Critical hits land more often.'},
+  'amulet-coin':  {name:'Amulet Coin',  emoji:'🪙', kind:'hold', price:4000, badges:3, desc:'+50% coins from battles while the holder is in your party.'},
+  'leftovers':    {name:'Leftovers',    emoji:'🍎', kind:'hold', bp:24, desc:'Restores a little HP every turn.'},
+  'focus-sash':   {name:'Focus Sash',   emoji:'🎗️', kind:'hold', bp:16, desc:'From full HP, survives one knockout blow with 1 HP. Works once per battle.'},
+  'life-orb':     {name:'Life Orb',     emoji:'🔴', kind:'hold', bp:30, desc:'Moves deal 30% more damage, but each hit costs the holder 10% HP.'},
+  'lucky-egg':    {name:'Lucky Egg',    emoji:'🥚', kind:'hold', bp:20, desc:'The holder earns 50% more Exp. Points.'},
 };
+// One damage-boosting held item per type (+20%)
+const TYPE_ITEMS = {normal:['silk-scarf','Silk Scarf'],fighting:['black-belt','Black Belt'],flying:['sharp-beak','Sharp Beak'],
+  poison:['poison-barb','Poison Barb'],ground:['soft-sand','Soft Sand'],rock:['hard-stone','Hard Stone'],bug:['silver-powder','Silver Powder'],
+  ghost:['spell-tag','Spell Tag'],steel:['metal-coat','Metal Coat'],fire:['charcoal','Charcoal'],water:['mystic-water','Mystic Water'],
+  grass:['miracle-seed','Miracle Seed'],electric:['magnet','Magnet'],psychic:['twisted-spoon','Twisted Spoon'],ice:['never-melt-ice','Never-Melt Ice'],
+  dragon:['dragon-fang','Dragon Fang'],dark:['black-glasses','Black Glasses'],fairy:['fairy-feather','Fairy Feather']};
+for (const [t, [id, name]] of Object.entries(TYPE_ITEMS))
+  ITEMS[id] = {name, emoji:'🔸', kind:'hold', type:t, price:2000, badges:2, desc:`Boosts ${t[0].toUpperCase() + t.slice(1)}-type moves by 20%.`};
+// Battle Tower exchange (Battle Points)
+const BP_SHOP = [['leftovers',24],['focus-sash',16],['life-orb',30],['lucky-egg',20],['rare-candy',4],['evo-gem',8],['master-ball',40]];
+// Sprite names that differ from our item ids
+const ITEM_SPRITE = {'link-cable':'linking-cord', 'evo-gem':'up-grade'};
+
+// ── CATCH CHAIN ────────────────────────────────────────────────────────────
+// Win or catch in a row in one area: better shiny odds and hidden potential.
+const CHAIN_MAX = 40;
+const shinyChance = chain => (1 + Math.min(chain, CHAIN_MAX) / 8) / 400;
+const chainIvFloor = chain => Math.min(20, Math.floor(chain / 2));
+
+// ── POKÉDEX REGIONS & MILESTONES ───────────────────────────────────────────
+const DEX_REGIONS = [['Kanto',1,151],['Johto',152,251],['Hoenn',252,386],['Sinnoh',387,493],['Unova',494,649],
+  ['Kalos',650,721],['Alola',722,809],['Galar',810,905],['Paldea',906,1025]].map(([name, from, to]) => ({name, from, to, size: to - from + 1}));
+const DEX_MILESTONES = [
+  {frac:.1, reward:{'ultra-ball':5, coins:1000}},
+  {frac:.3, reward:{'rare-candy':3, coins:2500}},
+  {frac:.6, reward:{'evo-gem':1, 'max-revive':3, coins:5000}},
+  {frac:1,  reward:{'master-ball':3, coins:20000}},
+];
+
+// ── BATTLE TOWER ───────────────────────────────────────────────────────────
+const TOWER = {badges:3, bossEvery:5};
 const BALL_ORDER = ['poke-ball','great-ball','ultra-ball','dusk-ball','master-ball'];
 const START_BAG = {'poke-ball':10, 'potion':5};
 
+const QUEST_ICONS = {catch: 'ball', wildwin: 'grass', trainwin: 'swords', evolve: 'star', item: 'heart', wonder: 'swap', gym: 'badge', levelup: 'speed', tower: 'tower', super: 'swords'};
 // ── DAILY QUESTS ───────────────────────────────────────────────────────────
 const QUEST_POOL = [
   {id:'catch2',  icon:'🎣', text:'Catch 2 Pokémon',          type:'catch',    target:2, reward:{coins:300}},
@@ -190,6 +254,7 @@ const QUEST_POOL = [
   {id:'trade1',  icon:'🔄', text:'Make a Wonder Trade',       type:'wonder',   target:1, reward:{coins:300,'great-ball':2}},
   {id:'gym1',    icon:'🏟️', text:'Win a Gym battle',          type:'gym',      target:1, reward:{coins:800,'ultra-ball':2}},
   {id:'level3',  icon:'⬆️', text:'Gain 3 levels',             type:'levelup',  target:3, reward:{'rare-candy':1}},
+  {id:'tower3',  icon:'🗼', text:'Clear 3 Battle Tower floors', type:'tower',  target:3, reward:{coins:600,'rare-candy':1}},
   {id:'super3',  icon:'💥', text:'Land 3 super-effective hits',type:'super',   target:3, reward:{coins:350}},
 ];
 
@@ -239,6 +304,12 @@ const ACHIEVEMENTS = [
   {id:'tcg_win',     icon:'🃏', name:'Duelist',         desc:'Win a card duel',                     check:g=>(g.tcg?.stats.wins||0)>=1},
   {id:'tcg_ladder',  icon:'👑', name:'Card Grandmaster',desc:'Beat every duelist on the ladder',    check:g=>(g.tcg?.ladder||[]).length>=8},
   {id:'tcg_secret',  icon:'✦',  name:'Secret Shine',    desc:'Pull a Shiny Secret rare',            check:g=>Object.keys(g.tcg?.cards||{}).some(id=>id.endsWith('S'))},
+  {id:'chain10',     icon:'🔗', name:'On a Roll',       desc:'Reach a catch chain of 10',          check:g=>(g.chain?.best||0)>=10},
+  {id:'chain40',     icon:'🌠', name:'Chain Master',    desc:`Reach a catch chain of ${CHAIN_MAX}`, check:g=>(g.chain?.best||0)>=CHAIN_MAX},
+  {id:'holder',      icon:'🎗️', name:'Well Equipped',   desc:'Give a held item to all 6 party members', check:g=>g.team.length===6&&g.team.every(p=>p.held)},
+  {id:'tower5',      icon:'🗼', name:'Tower Challenger',desc:'Clear floor 5 of the Battle Tower',  check:g=>(g.tower?.best||0)>=5},
+  {id:'tower20',     icon:'🏯', name:'Tower Tycoon',    desc:'Clear floor 20 of the Battle Tower', check:g=>(g.tower?.best||0)>=20},
+  {id:'dexregion',   icon:'🧭', name:'Regional Expert', desc:'Claim a 60% Pokédex milestone',      check:g=>(g.dexRewards||[]).some(r=>r.endsWith(':2'))},
   {id:'quests',      icon:'📋', name:'Quest Master',    desc:'Finish all daily quests in one day', check:g=>g.quests.list.length>0&&g.quests.list.every(q=>q.done)},
 ];
 function allMons(g){return g.team.concat(g.pc, g.daycare.slots.filter(Boolean));}

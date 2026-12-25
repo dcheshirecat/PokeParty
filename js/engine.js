@@ -5,6 +5,8 @@
 //
 //  A "side" is {key:'p'|'e', name, mon, vol}. `vol` holds volatile battle
 //  state that resets on switch-out (stat stages, confusion, flinch…).
+//  Optional on a side: `field` {weather} shared by both sides, `mod` {atk,def}
+//  damage multipliers (Battle Tower boons). `mon.held` is an ITEMS id.
 //  runMove/endOfTurn return a list of events that the battle UI animates:
 //    {k:'msg',text} {k:'use',who,move} {k:'dmg',who,amount,eff,crit}
 //    {k:'heal',who,amount} {k:'status',who,status} {k:'cure',who}
@@ -48,7 +50,7 @@ const Engine = (() => {
     const mon = {
       uid: uid(), id: sp.id, name: sp.name, nick: null, types: [...sp.types], bs: {...sp.bs},
       ivs: opts.ivs || randIVs(opts.rng), level, exp: expAt(level), status: null, sleep: 0,
-      shiny: !!opts.shiny, capture: sp.capture, baseExp: sp.baseExp,
+      shiny: !!opts.shiny, held: opts.held || null, capture: sp.capture, baseExp: sp.baseExp,
       moves: moveList.slice(0, 4).map(m => ({...m, pp: m.pp, maxPp: m.pp})),
     };
     return refresh(mon);
@@ -99,6 +101,26 @@ const Engine = (() => {
   }
   const movesLearnedAt = (sp, level) => sp.learnset.filter(([, lv]) => lv === level).map(([id]) => id);
 
+  // ── held items & weather ─────────────────────────────────────────────────
+  const holds = (S, id) => S.mon.held === id && S.mon.hp > 0;
+  // One-use-per-battle items stay in the Pokémon's possession afterwards
+  function spend(S, id) {
+    S.used = S.used || new Set();
+    const k = S.mon.uid + id;
+    if (S.used.has(k)) return false;
+    S.used.add(k);
+    return true;
+  }
+  function eatBerry(S, ev) {
+    if (!holds(S, 'sitrus-berry') || S.mon.hp > S.mon.stats.hp / 2 || !spend(S, 'sitrus-berry')) return;
+    heal(S, Math.max(1, Math.floor(S.mon.stats.hp / 4)), ev);
+    ev.push({k:'msg', text:`${S.name} restored HP with its Sitrus Berry!`});
+  }
+  function weatherMult(weather, type) {
+    const w = WEATHER[weather];
+    return !w ? 1 : w.boost.includes(type) ? 1.5 : w.weak.includes(type) ? .5 : 1;
+  }
+
   // ── damage ───────────────────────────────────────────────────────────────
   function damage(A, D, move, rng, {noCrit = false, avgRoll = false} = {}) {
     const e = typeEff(move.type, D.mon.types);
@@ -110,16 +132,21 @@ const Engine = (() => {
     }
     const special = move.cat === 'special';
     const as = special ? 'spa' : 'atk', ds = special ? 'spd' : 'def';
-    const critChance = [1 / 24, 1 / 8, 1 / 2, 1][clamp(move.crit || 0, 0, 3)];
+    const critChance = [1 / 24, 1 / 8, 1 / 2, 1][clamp((move.crit || 0) + (holds(A, 'scope-lens') ? 1 : 0), 0, 3)];
     const crit = !noCrit && rng() < critChance;
     let aStage = A.vol.stages[as], dStage = D.vol.stages[ds];
     if (crit) { aStage = Math.max(0, aStage); dStage = Math.min(0, dStage); }
     const atk = A.mon.stats[as] * stageMult(aStage);
-    const def = Math.max(1, D.mon.stats[ds] * stageMult(dStage));
+    const weather = A.field?.weather;
+    const sturdy = (weather === 'sand' && special && D.mon.types.includes('rock')) || (weather === 'snow' && !special && D.mon.types.includes('ice'));
+    const def = Math.max(1, D.mon.stats[ds] * stageMult(dStage) * (sturdy ? 1.5 : 1));
     const base = Math.floor(Math.floor(Math.floor(2 * A.mon.level / 5 + 2) * (move.power || 50) * atk / def) / 50) + 2;
     const roll = avgRoll ? .925 : .85 + rng() * .15;
     const mod = (crit ? 1.5 : 1) * roll * (A.mon.types.includes(move.type) ? 1.5 : 1) * e
-      * (A.mon.status === 'brn' && !special ? .5 : 1);
+      * (A.mon.status === 'brn' && !special ? .5 : 1)
+      * weatherMult(weather, move.type)
+      * (holds(A, 'life-orb') ? 1.3 : ITEMS[A.mon.held]?.type === move.type ? 1.2 : 1)
+      * (A.mod?.atk || 1) * (D.mod?.def || 1);
     return {dmg: Math.max(1, Math.floor(base * mod)), eff: e, crit};
   }
 
@@ -245,8 +272,12 @@ const Engine = (() => {
         lastEff = r.eff;
         if (r.eff === 0) break;
         landed++;
-        total += hurt(D, r.dmg, ev, {eff: r.eff, crit: r.crit});
+        let dmg = r.dmg;
+        const sash = dmg >= D.mon.hp && D.mon.hp === D.mon.stats.hp && D.mon.hp > 1 && holds(D, 'focus-sash') && spend(D, 'focus-sash');
+        if (sash) dmg = D.mon.hp - 1;
+        total += hurt(D, dmg, ev, {eff: r.eff, crit: r.crit, move});
         if (r.crit) say('A critical hit!');
+        if (sash) say(`${D.name} hung on using its Focus Sash!`);
       }
       if (lastEff === 0) { say(`It doesn't affect ${D.name}…`); return ev; }
       if (lastEff >= 2) say("It's super effective!");
@@ -260,6 +291,10 @@ const Engine = (() => {
         hurt(A, Math.max(1, Math.floor(base * -move.drain / 100)), ev);
         say(`${A.name} is damaged by recoil!`);
       }
+      if (total > 0 && holds(A, 'life-orb')) {
+        hurt(A, Math.max(1, Math.floor(mon.stats.hp / 10)), ev);
+        say(`${A.name} lost some HP to its Life Orb!`);
+      }
       if (SELF_KO_MOVES.has(move.key) && mon.hp > 0) hurt(A, mon.hp, ev);
       if (RECHARGE_MOVES.has(move.key)) A.vol.recharge = true;
 
@@ -271,6 +306,7 @@ const Engine = (() => {
         const T = toSelf ? A : D;
         if (T.mon.hp > 0) move.stats.forEach(([s, c]) => changeStage(T, s, c, ev));
       }
+      eatBerry(D, ev); eatBerry(A, ev);
       return ev;
     }
 
@@ -307,6 +343,13 @@ const Engine = (() => {
         hurt(S, d, ev);
         ev.push({k:'msg', text:`${S.name} is hurt by its ${m.status === 'brn' ? 'burn' : 'poison'}!`});
       }
+      if (m.hp > 0 && S.field?.weather === 'sand' && !m.types.some(t => ['rock', 'ground', 'steel'].includes(t))) {
+        hurt(S, Math.max(1, Math.floor(m.stats.hp / 16)), ev);
+        ev.push({k:'msg', text:`${S.name} is buffeted by the sandstorm!`});
+      }
+      eatBerry(S, ev);
+      if (holds(S, 'leftovers') && heal(S, Math.max(1, Math.floor(m.stats.hp / 16)), ev))
+        ev.push({k:'msg', text:`${S.name} restored a little HP with its Leftovers!`});
     }
     return ev;
   }
@@ -374,5 +417,5 @@ const Engine = (() => {
 
   return {typeEff, calcStat, expAt, refresh, randIVs, createMon, evolveInto, healFull, displayName, newVol,
     isDamaging, chooseMoves, candidateMoveIds, movesLearnedAt, damage, goesFirst, speedOf, canHaveStatus,
-    runMove, endOfTurn, aiChoose, aiNextFoe, scoreMove, catchChance, runChance, expYield, STAT_LABEL, STRUGGLE};
+    runMove, endOfTurn, aiChoose, aiNextFoe, scoreMove, catchChance, runChance, expYield, weatherMult, STAT_LABEL, STRUGGLE};
 })();

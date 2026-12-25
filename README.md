@@ -2,7 +2,7 @@
 
 A fan-made, mobile-first Pokémon adventure that runs in any browser and builds into an Android APK.
 
-Catch Pokémon across 12 areas, battle generated trainers, earn 23 Gym badges, take on the Elite Four and Champion back to back, and hunt shinies. It also has a Pokédex, Wonder Trade, a Daycare with eggs, daily quests, mystery gifts and achievements.
+Catch Pokémon across 12 areas, battle generated trainers, earn 23 Gym badges, take on the Elite Four and Champion back to back, and hunt shinies. It also has a full 1,025-entry Pokédex with regional rewards, an endless Battle Tower, held items, live weather, Wonder Trade, a Daycare with eggs, daily quests, mystery gifts and achievements.
 
 It also includes a **trading card game** (the Cards tab): collect cards from booster packs, keep a binder, build 60-card decks, and duel an AI ladder and the Gym Leaders using standard TCG rules.
 
@@ -16,15 +16,19 @@ Pushing to `main` runs the GitHub Action, which tests the engine and builds the 
 
 ```
 index.html            page shell (menu container, battle scene, tab bar)
-css/style.css         all styling and animations
+css/style.css         all styling and animations, light and dark themes
+css/cards.css         card-game styles
 js/data.js            ← tune the game here: routes, gyms, league, items, quests, achievements
+js/icons.js           the line-icon set used across the app
 js/api.js             PokéAPI access with a small trimmed cache and mirror fallback
 js/engine.js          pure battle rules (damage, status, stat stages, AI, catching)
 js/state.js           save slots, bag, Pokédex, quests, achievements
 js/ui.js              toasts, bottom sheets, dialogs, router, sound effects
+js/scene.js           illustrated backgrounds for areas, battles and gyms (SVG)
+js/fx.js              battle effects and weather particles (canvas)
 js/factory.js         builds wild/trainer/gym Pokémon; EXP, level-ups, move learning, evolution
 js/battle.js          battle flow and animation
-js/screens/*.js       one file per screen group (home, team, shop, dex, gyms, more)
+js/screens/*.js       one file per screen group (home, team, shop, dex, gyms, tower, cards, more)
 js/main.js            boot and click routing
 js/tcg/data-species.js  GENERATED card source data (run tools/build_tcg_data.py)
 js/tcg/cards.js       card sets, card generation, trainer cards, packs, deck builder
@@ -49,6 +53,20 @@ Scripts are plain `<script>` files loaded in order (no modules), so they work fr
 - Trainer AI scores every move. Gym Leaders and the League pick strong moves almost every turn and send out good type matchups.
 - Catch chance uses each species' real catch rate, current HP, status and ball type.
 - Pokémon learn moves on level-up (with a prompt to forget one when they already know four). They evolve by level, by stones or other items, or with a Link Cable for trade evolutions.
+
+## Weather, held items, chains and the Battle Tower
+
+- **Weather.** Each area's weather changes through the day. Rain, harsh sun, sandstorms and snow change move power or defence, and which Pokémon show up.
+- **Held items.** Each Pokémon can hold one item, such as Leftovers, a Focus Sash or a type booster. Held items are never used up; one-time effects reset after each battle. Buy them in the Shop or at the Battle Tower, or find them on wild Pokémon.
+- **Catch chain.** Catching or beating wild Pokémon builds a chain, which raises shiny odds and hidden potential up to a chain of 40. Losing, running or travelling breaks it.
+- **Battle Tower.** Opens at 3 badges. Pick a boon between floors, and earn Battle Points for rare held items.
+- **Pokédex rewards.** Each region pays out as you catch more of its Pokémon.
+
+To tune any of this, edit `js/data.js`.
+
+## Backing up a save
+
+Saves live in the browser or app storage, so clearing app data or uninstalling deletes them. Go to More → Settings → Back up to get a code or a file, and restore it from Settings or an empty save slot. Saves made before this feature still load.
 
 ## Card game
 

@@ -9,7 +9,7 @@ document.addEventListener('click', e => {
   if (!el || el.disabled) return;
   const fn = Act[el.dataset.act];
   if (!fn) return;
-  if (!G && !['newGame', 'continue', 'deleteSlot'].includes(el.dataset.act) && UI.current() !== 'starter') return;
+  if (!G && !['newGame', 'continue', 'deleteSlot', 'importSave'].includes(el.dataset.act) && UI.current() !== 'starter') return;
   SFX.tap();
   Promise.resolve(fn(el.dataset, el, e)).catch(err => {
     console.error(err);
@@ -22,6 +22,8 @@ UI.Screens.battle = {root: 'battle'};
 UI.Screens.duel = {root: 'duel'};
 
 window.addEventListener('DOMContentLoaded', () => {
+  UI.applyTheme();
+  $$('.tab[data-icon]').forEach(t => t.insertAdjacentHTML('afterbegin', `<span>${icon(t.dataset.icon)}</span>`));
   Battle.init();
   Duel.init();
   UI.go('title');

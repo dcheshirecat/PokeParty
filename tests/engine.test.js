@@ -195,5 +195,5 @@ test('game data is consistent', () => {
   }
   for (let i = 1; i < ROUTES.length; i++) assert.ok(ROUTES[i].badges >= ROUTES[i - 1].badges);
   assert.ok(LEAGUE.members.length === 5);
-  Object.values(ITEMS).forEach(it => assert.ok(it.price > 0 && it.name));
+  Object.values(ITEMS).forEach(it => assert.ok((it.price > 0 || it.bp > 0) && it.name));
 });
